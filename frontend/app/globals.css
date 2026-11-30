@@ -1,0 +1,8 @@
+@tailwind base; @tailwind components; @tailwind utilities;
+html { font-size: 18px; }
+body { font-family: "Times New Roman", Times, serif; background: #F2F7F2; color: #1d1b26; }
+* { font-family: "Times New Roman", Times, serif !important; }
+.skeleton { background: linear-gradient(90deg,#e4eae4 25%,#eef3ee 50%,#e4eae4 75%); background-size: 200% 100%; animation: sk 1.6s ease-in-out infinite; border-radius: .5rem; }
+@keyframes sk { 0% { background-position: 200% 0 } 100% { background-position: -200% 0 } }
+.calm { animation: calm 1.8s ease-in-out infinite alternate; }
+@keyframes calm { from { opacity: .45 } to { opacity: 1 } }
