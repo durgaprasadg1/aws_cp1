@@ -18,7 +18,7 @@ export default function Shell({ title, children, admin = false }: { title: strin
     getToken().then((t) => { if (!t) router.replace("/login"); else api("/me").then(setMe).catch(() => router.replace("/login")); });
   }, [router]);
   const denied = admin && me && me.role !== "ADMIN";
-  const links = [...NAV, ...(me?.role === "ADMIN" ? ADMIN.map(([h, l]) => [h, "Admin · " + l]) : [])];
+  const links = me?.role === "ADMIN" ? ADMIN.map(([h, l]) => [h, "Admin · " + l]) : NAV;
   return (
     <div className="min-h-screen md:flex">
       <aside className="bg-lav/50 p-4 md:min-h-screen md:w-64 md:shrink-0">
