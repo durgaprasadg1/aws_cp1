@@ -14,6 +14,13 @@ DEFAULTS = {"COLLEGE_TZ": "Asia/Kolkata", "BEDROCK_REGION": "us-east-1", "SES_SE
 EXCLUDES = ["frontend", "cdk", "tests", "sample_data", "scripts", ".git", "*.zip", "node_modules", "cdk.out",
             "__pycache__", ".env*", "*.md"]
 
+# Add every frontend URL that will upload images (local dev + Vercel production/preview domains)
+FRONTEND_ORIGINS = [
+    "http://localhost:3000",
+    "http://localhost:5173",
+    "https://findit-frontend-umber.vercel.app",
+]
+
 
 class FindItStack(Stack):
     def __init__(self, scope: Construct, cid: str, **kw):
@@ -34,11 +41,22 @@ class FindItStack(Stack):
         audit = ddb.Table(self, "AuditTable", partition_key=ddb.Attribute(name="PK", type=ddb.AttributeType.STRING),
                           sort_key=ddb.Attribute(name="SK", type=ddb.AttributeType.STRING),
                           billing_mode=ddb.BillingMode.PAY_PER_REQUEST, removal_policy=RemovalPolicy.RETAIN)
-        bucket = s3.Bucket(self, "Images", block_public_access=s3.BlockPublicAccess.BLOCK_ALL, enforce_ssl=True,
-                           encryption=s3.BucketEncryption.S3_MANAGED, removal_policy=RemovalPolicy.RETAIN,
-                           cors=[s3.CorsRule(allowed_methods=[s3.HttpMethods.POST], allowed_origins=["*"],
-                                             allowed_headers=["*"])],
-                           lifecycle_rules=[s3.LifecycleRule(expiration=Duration.days(365))])
+        bucket = s3.Bucket(
+            self, "Images",
+            block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
+            enforce_ssl=True,
+            encryption=s3.BucketEncryption.S3_MANAGED,
+            removal_policy=RemovalPolicy.RETAIN,
+            cors=[s3.CorsRule(
+                allowed_origins=FRONTEND_ORIGINS,
+                allowed_methods=[s3.HttpMethods.GET, s3.HttpMethods.PUT,
+                                 s3.HttpMethods.POST, s3.HttpMethods.HEAD],
+                allowed_headers=["*"],
+                exposed_headers=["ETag"],
+                max_age=3000,
+            )],
+            lifecycle_rules=[s3.LifecycleRule(expiration=Duration.days(365))],
+        )
 
         # ---------- Queues ----------
         def queue(name, timeout):
@@ -83,9 +101,11 @@ class FindItStack(Stack):
                                                    require_digits=True, require_symbols=False),
             account_recovery=cognito.AccountRecovery.EMAIL_ONLY, removal_policy=RemovalPolicy.RETAIN,
             lambda_triggers=cognito.UserPoolTriggers(post_confirmation=post_confirm))
-        client = pool.add_user_pool_client("Web", auth_flows=cognito.AuthFlow(user_srp=True), generate_secret=False,
-                                           prevent_user_existence_errors=True,
-                                           read_attributes=cognito.ClientAttributes().with_standard_attributes(email=True))
+        client = pool.add_client(
+            "Web",
+            auth_flows=cognito.AuthFlow(user_srp=True),
+            generate_secret=False,
+        )
         for g in ("STUDENT", "FACULTY", "ADMIN"):
             cognito.CfnUserPoolGroup(self, f"G{g}", user_pool_id=pool.user_pool_id, group_name=g)
         api_fn.add_environment("USER_POOL_ID", pool.user_pool_id)
@@ -133,7 +153,12 @@ class FindItStack(Stack):
         events.Rule(self, "DailyExpiry", schedule=events.Schedule.cron(minute="30", hour="18"),
                     targets=[targets.LambdaFunction(expiry)])
 
-        for k, v in {"ApiUrl": api.url, "UserPoolId": pool.user_pool_id, "UserPoolClientId": client.user_pool_client_id,
+        # FIX: api.url ends with "/" and the frontend does API_URL + "/path" -> "//path" (broken).
+        # Output the URL WITHOUT the trailing slash instead.
+        api_url = f"https://{api.rest_api_id}.execute-api.{self.region}.{self.url_suffix}/prod"
+
+        for k, v in {"ApiUrl": api_url, "UserPoolId": pool.user_pool_id,
+                     "UserPoolClientId": client.user_pool_client_id,
                      "BucketName": bucket.bucket_name, "TableName": table.table_name,
                      "AuditTableName": audit.table_name}.items():
             cdk.CfnOutput(self, k, value=v)
