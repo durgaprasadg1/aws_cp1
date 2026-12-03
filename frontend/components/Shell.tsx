@@ -18,14 +18,15 @@ export default function Shell({ title, children, admin = false }: { title: strin
     getToken().then((t) => { if (!t) router.replace("/login"); else api("/me").then(setMe).catch(() => router.replace("/login")); });
   }, [router]);
   const denied = admin && me && me.role !== "ADMIN";
-  const links = me?.role === "ADMIN" ? ADMIN.map(([h, l]) => [h, "Admin · " + l]) : NAV;
+  const links = me ? (me.role === "ADMIN" ? ADMIN.map(([h, l]) => [h, "Admin · " + l]) : NAV) : [];
   return (
     <div className="min-h-screen md:flex">
       <aside className="bg-lav/50 p-4 md:min-h-screen md:w-64 md:shrink-0">
-        <Link href="/dashboard" className="mb-4 block text-2xl font-bold">FindIt</Link>
-        <nav className="flex flex-wrap gap-1 md:flex-col">
+        {me ? <Link href={me.role === "ADMIN" ? "/admin" : "/dashboard"} className="mb-4 block text-2xl font-bold">FindIt</Link> :
+          <span className="mb-4 block text-2xl font-bold">FindIt</span>}
+        {me && <nav className="flex flex-wrap gap-1 md:flex-col">
           {links.map(([h, l]) => <Link key={h} href={h} className={clsx("rounded-lg px-3 py-1.5 text-base hover:bg-white/70", path === h && "bg-white font-bold")}>{l}</Link>)}
-        </nav>
+        </nav>}
         <button className="mt-4 rounded-lg border border-olive bg-white px-3 py-1.5 text-base" onClick={() => { signOut(); router.replace("/login"); }}>Log out</button>
       </aside>
       <main className="flex-1 p-4 md:p-8">

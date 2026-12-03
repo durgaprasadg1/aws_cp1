@@ -3,7 +3,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import Shell from "@/components/Shell";
 import ReportCard from "@/components/ReportCard";
-import { Badge, Button, Card, ErrorNote, Skeleton, Textarea } from "@/components/ui";
+import { Badge, Button, Card, ErrorNote, Field, Select, Skeleton, Textarea } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useFetch } from "@/lib/useFetch";
 
@@ -26,8 +26,8 @@ export default function Item() {
     <ReportCard r={r} />
     <Card><p>Colour: {r.colour || "—"} · Brand: {r.brand || "—"} · Model: {r.model || "—"}</p><p>Distinctive marks: {r.distinctiveMarks || "—"}</p><p>Expires: {new Date(r.expiresAt).toLocaleDateString()}</p></Card>
     {!r.isMine && r.status === "ACTIVE" && <Card><h2 className="mb-2 text-xl font-bold">Send a private contact request</h2><ErrorNote msg={err} />{ok && <p className="mb-2"><Badge>{ok}</Badge></p>}
-      {opp.length ? <><select className="mb-3 w-full rounded-lg border border-olive p-2" value={pick} onChange={(e) => setPick(e.target.value)}><option value="">Select your related {r.type === "LOST" ? "FOUND" : "LOST"} report…</option>{opp.map((m) => <option key={m.reportId} value={m.reportId}>{m.itemName}</option>)}</select>
-        <Textarea maxLength={1000} placeholder="Describe how you can prove it is yours / where you found it…" value={msg} onChange={(e) => setMsg(e.target.value)} /><Button className="mt-3" disabled={!pick || !msg} onClick={contact}>Send request</Button></> :
+      {opp.length ? <><Field label={`Related ${r.type === "LOST" ? "found" : "lost"} report`}><Select value={pick} onChange={(e) => setPick(e.target.value)}><option value="">Select your related {r.type === "LOST" ? "FOUND" : "LOST"} report…</option>{opp.map((m) => <option key={m.reportId} value={m.reportId}>{m.itemName}</option>)}</Select></Field>
+        <Field label="Message"><Textarea maxLength={1000} placeholder="Describe how you can prove it is yours / where you found it…" value={msg} onChange={(e) => setMsg(e.target.value)} /></Field><Button className="mt-3" disabled={!pick || !msg} onClick={contact}>Send request</Button></> :
         <p>You need an active {r.type === "LOST" ? "FOUND" : "LOST"} report of your own to contact the reporter. Emails and phone numbers are never shared.</p>}</Card>}
   </div>}</Shell>;
 }

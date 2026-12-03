@@ -3,7 +3,7 @@ import { useState } from "react";
 import Shell from "@/components/Shell";
 import ReportCard from "@/components/ReportCard";
 import { CATEGORIES } from "@/components/ReportForm";
-import { Badge, Card, DataTable, Empty, Input, Select, SkeletonCards, TableSkeleton, fmt } from "@/components/ui";
+import { Badge, Card, DataTable, Empty, Field, Input, Select, SkeletonCards, TableSkeleton, fmt } from "@/components/ui";
 import { useFetch } from "@/lib/useFetch";
 
 export default function History() {
@@ -12,9 +12,12 @@ export default function History() {
   const rets = useFetch<any[]>("/me/returns"); const m = useFetch<any[]>("/matches"); const c = useFetch<any[]>("/contacts");
   void CATEGORIES;
   return <Shell title="My history">
-    <div className="mb-5 grid gap-3 sm:grid-cols-4"><Select value={type} onChange={(e) => setT(e.target.value)}><option value="">All types</option><option>LOST</option><option>FOUND</option></Select>
-      <Select value={status} onChange={(e) => setS(e.target.value)}><option value="">All statuses</option><option>ACTIVE</option><option>RETURNED</option><option>EXPIRED</option></Select>
-      <Input type="date" value={from} onChange={(e) => setF(e.target.value)} /><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+    <div className="mb-5 grid gap-3 sm:grid-cols-4">
+      <Field label="Report type"><Select value={type} onChange={(e) => setT(e.target.value)}><option value="">All types</option><option>LOST</option><option>FOUND</option></Select></Field>
+      <Field label="Status"><Select value={status} onChange={(e) => setS(e.target.value)}><option value="">All statuses</option><option>ACTIVE</option><option>RETURNED</option><option>EXPIRED</option></Select></Field>
+      <Field label="From date"><Input type="date" value={from} onChange={(e) => setF(e.target.value)} /></Field>
+      <Field label="To date"><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+    </div>
     <h2 className="mb-3 text-xl font-bold">My reports</h2>
     {reps.loading ? <SkeletonCards /> : !reps.data?.length ? <Empty text="No reports match these filters." /> : <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{reps.data.map((r) => <ReportCard key={r.reportId} r={r} />)}</div>}
     <h2 className="mb-3 mt-8 text-xl font-bold">Return history</h2>
