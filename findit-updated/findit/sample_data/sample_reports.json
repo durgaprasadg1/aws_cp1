@@ -1,0 +1,6 @@
+[
+ {"type":"LOST","itemName":"Casio scientific calculator","category":"Study materials","description":"Casio fx-991EX with initials A.K. scratched on back","location":"Exam hall 3","lostFoundDate":"2026-11-20","brand":"Casio","colour":"grey"},
+ {"type":"FOUND","itemName":"Calculator","category":"Study materials","description":"Casio scientific calculator found under desk","location":"Exam hall 3","lostFoundDate":"2026-11-21","brand":"Casio"},
+ {"type":"LOST","itemName":"Navy hoodie","category":"Clothing","description":"Navy blue zip hoodie, college logo","location":"Sports ground","lostFoundDate":"2026-11-18","colour":"navy"},
+ {"type":"FOUND","itemName":"Blue hoodie","category":"Clothing","description":"Dark blue hoodie with logo","location":"Sports ground","lostFoundDate":"2026-11-19","colour":"blue"}
+]
