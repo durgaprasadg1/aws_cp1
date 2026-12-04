@@ -18,7 +18,7 @@ def resp(status, body):
             "headers": {"Content-Type": "application/json",
                         "Access-Control-Allow-Origin": os.environ.get("CORS_ORIGIN", "*"),
                         "Access-Control-Allow-Headers": "Authorization,Content-Type",
-                        "Access-Control-Allow-Methods": "GET,POST,PUT,OPTIONS"},
+                        "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS"},
             "body": json.dumps(from_ddb(body), default=str)}
 
 

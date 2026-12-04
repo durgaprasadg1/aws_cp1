@@ -1,8 +1,37 @@
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap");
 @tailwind base; @tailwind components; @tailwind utilities;
-html { font-size: 18px; }
-body { font-family: "Times New Roman", Times, serif; background: #F2F7F2; color: #1d1b26; }
-* { font-family: "Times New Roman", Times, serif !important; }
-.skeleton { background: linear-gradient(90deg,#e4eae4 25%,#eef3ee 50%,#e4eae4 75%); background-size: 200% 100%; animation: sk 1.6s ease-in-out infinite; border-radius: .5rem; }
+
+:root {
+  color-scheme: light;
+  --page: #F5F3EB;
+  --sidebar: #E8E5D8;
+  --primary: #176B52;
+  --accent: #A3B18A;
+  --surface: #FFFFFF;
+  --text: #202820;
+  --muted: #737B70;
+  --border: #E3E5DC;
+  --hover: #E1E9DC;
+}
+
+html { min-width: 320px; font-size: 16px; }
+body { background: var(--page); color: var(--text); font-family: "DM Sans", Arial, sans-serif; }
+button, input, textarea, select { font: inherit; }
+button { -webkit-tap-highlight-color: transparent; }
+h1, h2, h3, h4 { color: var(--text); font-family: "Playfair Display", Georgia, serif; letter-spacing: -0.02em; }
+a { text-underline-offset: 3px; }
+::selection { background: #A3B18A88; color: #202820; }
+input, textarea, select { accent-color: var(--primary); }
+input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.skeleton { background: linear-gradient(90deg,#e4e6dc 25%,#f0f1e9 50%,#e4e6dc 75%); background-size: 200% 100%; animation: sk 1.6s ease-in-out infinite; border-radius: .75rem; }
 @keyframes sk { 0% { background-position: 200% 0 } 100% { background-position: -200% 0 } }
-.calm { animation: calm 1.8s ease-in-out infinite alternate; }
-@keyframes calm { from { opacity: .45 } to { opacity: 1 } }
+.calm { animation: calm 1.2s ease-in-out infinite alternate; }
+@keyframes calm { from { opacity: .55 } to { opacity: 1 } }
+.toast-enter { animation: toast-in .22s ease-out both; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-8px) scale(.98) } to { opacity: 1; transform: translateY(0) scale(1) } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

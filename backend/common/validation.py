@@ -27,6 +27,8 @@ def _s(body, key, required=False):
 
 
 def validate_report(body, user_id, today):
+    if not isinstance(body, dict):
+        raise ValidationError("Report details must be an object")
     if body.get("type") not in TYPES:
         raise ValidationError("type must be LOST or FOUND")
     if body.get("category") not in CATEGORIES:
