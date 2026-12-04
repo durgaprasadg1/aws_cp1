@@ -67,6 +67,11 @@ Embeddings are 256-d (`EMBED_DIM`) stored on the report item; with ≤200 candid
 ## Notifications / SES
 Everything goes through `NotifyQueue` (3 retries → DLQ + CloudWatch alarm). In-app notification is an idempotent put; email uses an `IDEM#` claim (released on SES failure so SQS retries). No email on LOST creation; email on FOUND-triggered matches, contact requests, confirmed returns, admin warnings and account blocks. **SES sandbox**: verify `SES_SENDER` *and* every recipient (or request production access). Cognito's default email sender is capped (~50/day) – plug in SES for Cognito for real use.
 
+## Cloud Drive
+Cloud Drive uses the existing Cognito-protected API and DynamoDB table, plus a dedicated private S3 bucket for file contents. File metadata is partitioned by the authenticated Cognito user (`DRIVE#<sub>`); each file operation resolves IDs only within that user's partition. S3 objects use server-generated keys, block public access, and are transferred through short-lived presigned URLs. No file content is stored in DynamoDB.
+
+The Drive supports nested folders, individual and folder uploads, text-file editing, previews, downloads, rename/move, search, stars, recent items, and trash/restore/permanent delete. Folder uploads preserve each file's relative path. Large files use S3 multipart uploads. `GET /drive/files` accepts `view=my|starred|trash`, `q`, and `parentId`; the remaining operations are under `/drive/folders` and `/drive/files/{fileId}`. The API Lambda obtains the `DRIVE_BUCKET_NAME` value from the CDK-created `DriveBucketName` resource; the bucket is retained on stack removal.
+
 ## Security summary
 Cognito JWT on every route (API Gateway authorizer) · userId only from claims · roles from Cognito groups, ADMIN impossible at signup (post-confirm Lambda only accepts STUDENT/FACULTY; `custom:requested_role` is immutable) · admin routes re-checked server-side · blocked users rejected on every call and disabled in Cognito · private S3 (presigned POST, 5 MB, image types, key bound to userId) · least-privilege IAM · stage throttling 20 rps/40 burst · server-side validation · safe error messages · statuses only change via server transactions · emails/phones never returned to other users.
 
@@ -75,4 +80,4 @@ All PAY_PER_REQUEST/serverless (DynamoDB on-demand, Lambda, SQS, API GW, S3, Eve
 Known scale limits (documented trade-offs): admin analytics/fraud scans read the whole `REPORTS`/`RETURNS` GSI3 partitions – fine for thousands of rows; leaderboard sorts in Lambda; GSI3 admin partitions are "hot" keys but low traffic.
 
 ## Status of this delivery
-Backend scoring/validation unit tests pass locally (9 tests). The CDK stack, AWS-dependent code, moto integration tests and the Next.js app could not be executed in the build sandbox (no network/AWS) – expect to fix small issues on first `cdk deploy` / `npm run build`.
+Cloud Drive validation includes backend unit and moto integration coverage, frontend TypeScript/build checks, and CDK synthesis/diff before deployment. See the task report for the results and deployment state.

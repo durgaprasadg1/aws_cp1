@@ -12,13 +12,20 @@ ENVKEYS = ["COLLEGE_TZ", "BEDROCK_REGION", "EMBED_TEXT_MODEL_ID", "EMBED_IMAGE_M
            "MATCH_MIN_SCORE", "MATCH_TOP_K", "DAILY_LIMIT", "SES_SENDER", "FRAUD_FOUND_THRESHOLD"]
 DEFAULTS = {"COLLEGE_TZ": "Asia/Kolkata", "BEDROCK_REGION": "us-east-1", "SES_SENDER": "no-reply@example.com"}
 EXCLUDES = ["frontend", "cdk", "tests", "sample_data", "scripts", ".git", "*.zip", "node_modules", "cdk.out",
-            "__pycache__", ".env*", "*.md"]
+            "__pycache__", "**/__pycache__/**", ".venv", ".venv/**", "**/.venv/**", ".env*", "*.md"]
 
 # Add every frontend URL that will upload images (local dev + Vercel production/preview domains)
 FRONTEND_ORIGINS = [
     "http://localhost:3000",
+    "http://localhost:3001",
     "http://localhost:5173",
     "https://findit-frontend-umber.vercel.app",
+]
+DRIVE_FRONTEND_ORIGINS = [
+    "http://localhost:3000",
+    "http://localhost:5173",
+    "https://findit-frontend-umber.vercel.app",
+    "http://localhost:3001",
 ]
 
 
@@ -57,6 +64,16 @@ class FindItStack(Stack):
             )],
             lifecycle_rules=[s3.LifecycleRule(expiration=Duration.days(365))],
         )
+        # Cloud Drive has its own bucket because the Lost & Found image bucket
+        # intentionally expires objects after one year.
+        drive_bucket = s3.Bucket(
+            self, "CloudDriveFiles", block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
+            enforce_ssl=True, encryption=s3.BucketEncryption.S3_MANAGED,
+            removal_policy=RemovalPolicy.RETAIN,
+            cors=[s3.CorsRule(allowed_origins=DRIVE_FRONTEND_ORIGINS,
+                              allowed_methods=[s3.HttpMethods.GET, s3.HttpMethods.PUT, s3.HttpMethods.HEAD],
+                              allowed_headers=["*"], exposed_headers=["ETag"], max_age=3000)],
+        )
 
         # ---------- Queues ----------
         def queue(name, timeout):
@@ -71,7 +88,8 @@ class FindItStack(Stack):
         # ---------- Lambdas ----------
         code = _lambda.Code.from_asset("..", exclude=EXCLUDES)
         env = {**cfg, "TABLE_NAME": table.table_name, "AUDIT_TABLE_NAME": audit.table_name,
-               "BUCKET_NAME": bucket.bucket_name, "MATCH_QUEUE_URL": match_q.queue_url,
+               "BUCKET_NAME": bucket.bucket_name,
+               "MATCH_QUEUE_URL": match_q.queue_url,
                "NOTIFY_QUEUE_URL": notify_q.queue_url}
 
         def fn(name, handler, timeout=30, mem=256):
@@ -83,6 +101,7 @@ class FindItStack(Stack):
             return f
 
         api_fn = fn("ApiFn", "backend.handlers.api.handler")
+        api_fn.add_environment("DRIVE_BUCKET_NAME", drive_bucket.bucket_name)
         matcher = fn("MatcherFn", "backend.handlers.matcher.handler", timeout=170, mem=512)
         notifier = fn("NotifierFn", "backend.handlers.notifier.handler", timeout=50)
         expiry = fn("ExpiryFn", "backend.handlers.expiry.handler", timeout=300)
@@ -125,7 +144,12 @@ class FindItStack(Stack):
                                                       resources=[audit.table_arn]))
         bucket.grant_put(api_fn)
         bucket.grant_read(api_fn)
+        api_fn.add_to_role_policy(iam.PolicyStatement(
+            actions=["s3:DeleteObject"], resources=[bucket.arn_for_objects("*")]))
         bucket.grant_read(matcher)
+        api_fn.add_to_role_policy(iam.PolicyStatement(
+            actions=["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:AbortMultipartUpload"],
+            resources=[drive_bucket.arn_for_objects("*")]))
         match_q.grant_send_messages(api_fn)
         notify_q.grant_send_messages(api_fn)
         notify_q.grant_send_messages(matcher)
@@ -139,12 +163,25 @@ class FindItStack(Stack):
                             deploy_options=apigw.StageOptions(stage_name="prod", throttling_rate_limit=20,
                                                               throttling_burst_limit=40, metrics_enabled=True),
                             default_cors_preflight_options=apigw.CorsOptions(
-                                allow_origins=apigw.Cors.ALL_ORIGINS, allow_methods=["GET", "POST", "PUT", "OPTIONS"],
+                                allow_origins=apigw.Cors.ALL_ORIGINS, allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
                                 allow_headers=["Authorization", "Content-Type"]))
         auth = apigw.CognitoUserPoolsAuthorizer(self, "Auth", cognito_user_pools=[pool])
         proxy = api.root.add_resource("{proxy+}")
         proxy.add_method("ANY", apigw.LambdaIntegration(api_fn), authorizer=auth,
                          authorization_type=apigw.AuthorizationType.COGNITO)
+        # Share tokens are bearer capabilities; expose only their read-only,
+        # token-validated endpoints without Cognito. All owner operations stay
+        # behind the authenticated proxy above.
+        public_share = (api.root.add_resource("drive")
+                        .add_resource("shared")
+                        .add_resource("{token}"))
+        public_integration = apigw.LambdaIntegration(api_fn)
+        public_share.add_method("GET", public_integration,
+                                authorization_type=apigw.AuthorizationType.NONE)
+        public_share.add_resource("preview").add_method(
+            "GET", public_integration, authorization_type=apigw.AuthorizationType.NONE)
+        public_share.add_resource("download").add_method(
+            "GET", public_integration, authorization_type=apigw.AuthorizationType.NONE)
         for code_, name in (("DEFAULT_4XX", "G4"), ("DEFAULT_5XX", "G5")):
             api.add_gateway_response(name, type=apigw.ResponseType.of(code_),
                                      response_headers={"Access-Control-Allow-Origin": "'*'"})
@@ -159,6 +196,7 @@ class FindItStack(Stack):
 
         for k, v in {"ApiUrl": api_url, "UserPoolId": pool.user_pool_id,
                      "UserPoolClientId": client.user_pool_client_id,
-                     "BucketName": bucket.bucket_name, "TableName": table.table_name,
+                     "BucketName": bucket.bucket_name, "DriveBucketName": drive_bucket.bucket_name,
+                     "TableName": table.table_name,
                      "AuditTableName": audit.table_name}.items():
             cdk.CfnOutput(self, k, value=v)

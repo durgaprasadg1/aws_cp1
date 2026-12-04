@@ -4,9 +4,10 @@ from datetime import timedelta
 
 import boto3
 from boto3.dynamodb.conditions import Key
+from botocore.exceptions import BotoCoreError, ClientError
 
 from backend.common import db
-from backend.common.http import ApiError
+from backend.common.http import ApiError, log
 from backend.common.validation import CATEGORIES, TYPES, ValidationError, validate_report
 from backend.services import uploads, users
 
@@ -54,6 +55,127 @@ def create(user, profile, body):
     return {"message": "Report successfully submitted", "reportId": rid}
 
 
+def _owned_report(user, rid):
+    item = get_item(rid)
+    if item.get("userId") != user["id"]:
+        raise ApiError(403, "You can only change your own reports")
+    return item
+
+
+def _cleanup_image(key):
+    if not key:
+        return False
+    try:
+        uploads.s3().delete_object(Bucket=os.environ["BUCKET_NAME"], Key=key)
+    except (BotoCoreError, ClientError):
+        log.exception("Could not remove a report image after its metadata was updated")
+        return True
+    return False
+
+
+def update(user, rid, body):
+    item = _owned_report(user, rid)
+    if item.get("status") != "ACTIVE":
+        raise ApiError(409, "Only active reports can be edited")
+    try:
+        data = validate_report(body, user["id"], db.local_day())
+    except ValidationError as e:
+        raise ApiError(400, str(e))
+    if data["type"] != item.get("type"):
+        raise ApiError(400, "A report type cannot be changed")
+    remove_image = body.get("removeImage", False)
+    if not isinstance(remove_image, bool):
+        raise ApiError(400, "removeImage must be true or false")
+    old_image = item.get("imageKey")
+    new_image = data.get("imageKey", old_image)
+    if remove_image and data.get("imageKey"):
+        raise ApiError(400, "Choose either a new image or remove the current image")
+    if remove_image:
+        new_image = None
+    elif data.get("imageKey") and data["imageKey"] != old_image:
+        try:
+            uploads.s3().head_object(Bucket=os.environ["BUCKET_NAME"], Key=data["imageKey"])
+        except ClientError as e:
+            if e.response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
+                raise ApiError(400, "The selected image has not finished uploading")
+            raise
+
+    now = db.iso()
+    values = {f":{key}": value for key, value in data.items() if key != "imageKey" and value is not None}
+    values.update({
+        ":modified": now,
+        ":index": f"ACTIVE#{data['type']}#{data['category']}",
+        ":uid": user["id"],
+        ":active": "ACTIVE",
+    })
+    assignments = []
+    removals = []
+    names = {"#type": "type", "#status": "status", "#modified": "modifiedAt", "#gsi1pk": "GSI1PK"}
+    for key, value in data.items():
+        if key in ("type", "imageKey"):
+            continue
+        if value is None:
+            removals.append(key)
+        else:
+            assignments.append(f"#{key}=:{key}")
+            names.setdefault(f"#{key}", key)
+    assignments.extend(["#type=:type", "#modified=:modified", "#gsi1pk=:index"])
+    if data.get("imageKey") and not remove_image:
+        values[":imageKey"] = data["imageKey"]
+        assignments.append("#imageKey=:imageKey")
+        names["#imageKey"] = "imageKey"
+        new_image = data["imageKey"]
+    expression = "SET " + ", ".join(assignments)
+    if remove_image:
+        removals.append("#imageKey")
+        names["#imageKey"] = "imageKey"
+    if removals:
+        for key in removals:
+            names.setdefault(key if key.startswith("#") else f"#{key}",
+                             key[1:] if key.startswith("#") else key)
+        expression += " REMOVE " + ", ".join(f"#{key}" if not key.startswith("#") else key for key in removals)
+    try:
+        db.table().update_item(
+            Key={"PK": f"REPORT#{rid}", "SK": "META"},
+            UpdateExpression=expression,
+            ConditionExpression="userId=:uid AND #status=:active",
+            ExpressionAttributeNames=names,
+            ExpressionAttributeValues=db.to_ddb(values),
+        )
+    except ClientError as e:
+        if e.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            raise ApiError(409, "This report can no longer be edited")
+        raise
+    image_cleanup_pending = old_image != new_image and _cleanup_image(old_image)
+    updated = {**item, **data, "modifiedAt": now}
+    if remove_image:
+        updated.pop("imageKey", None)
+    elif new_image:
+        updated["imageKey"] = new_image
+    return {"report": public_view(updated, user["id"]), "imageCleanupPending": image_cleanup_pending}
+
+
+def delete(user, rid):
+    item = _owned_report(user, rid)
+    if item.get("status") == "DELETED":
+        return {"reportId": rid, "status": "DELETED", "imageCleanupPending": False}
+    image_key = item.get("imageKey")
+    try:
+        db.table().update_item(
+            Key={"PK": f"REPORT#{rid}", "SK": "META"},
+            UpdateExpression="SET #status=:deleted, deletedAt=:now REMOVE GSI1PK, GSI1SK, imageKey",
+            ConditionExpression="userId=:uid AND #status=:current",
+            ExpressionAttributeNames={"#status": "status"},
+            ExpressionAttributeValues={":deleted": "DELETED", ":now": db.iso(), ":uid": user["id"],
+                                       ":current": item["status"]},
+        )
+    except ClientError as e:
+        if e.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            raise ApiError(409, "This report has already changed")
+        raise
+    return {"reportId": rid, "status": "DELETED", "imageCleanupPending": _cleanup_image(image_key)}
+
+
 PUBLIC = ("reportId", "type", "itemName", "category", "description", "lostFoundDate", "location", "colour",
           "brand", "model", "distinctiveMarks", "status", "createdAt", "expiresAt")
 
@@ -91,7 +213,10 @@ def get_item(rid):
 
 
 def get(user, rid):
-    return public_view(get_item(rid), user["id"], user["role"] == "ADMIN")
+    item = get_item(rid)
+    if item.get("status") == "DELETED" and item.get("userId") != user["id"] and user.get("role") != "ADMIN":
+        raise ApiError(404, "Report not found")
+    return public_view(item, user["id"], user["role"] == "ADMIN")
 
 
 def mine(user, q):
